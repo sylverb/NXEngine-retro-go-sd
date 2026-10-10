@@ -16,6 +16,7 @@
 #include "odroid_input.h"
 #include "odroid_overlay.h"
 #include "common.h"
+#include "nx_prof.h"
 
 uint32_t HAL_GetTick(void);
 void wdog_refresh(void);
@@ -696,35 +697,362 @@ static void blit8_colorkey_rows(const uint8_t *src, int spitch,
     }
 }
 
-static void blit8_remap_rows(const uint8_t *src, int spitch,
-                             uint8_t *dst, int dpitch,
-                             int w, int h, const uint8_t *remap,
-                             int use_key, uint8_t key)
+/* Colorkey-0 (src index 0 transparent): unrolled fixed widths — hot sprites/tiles. */
+#ifdef NX_PROF
+#define BLIT_CKEY0_PIX(s, d, remap, i, skipped) do { \
+    uint8_t _r = (s)[(i)]; \
+    if (_r) (d)[(i)] = (remap)[_r]; \
+    else (skipped)++; \
+} while (0)
+#else
+#define BLIT_CKEY0_PIX(s, d, remap, i, skipped) do { \
+    uint8_t _r = (s)[(i)]; \
+    if (_r) (d)[(i)] = (remap)[_r]; \
+    (void)(skipped); \
+} while (0)
+#endif
+
+static void blit8_remap_ckey0_w8(const uint8_t *src, int spitch,
+                                 uint8_t *dst, int dpitch,
+                                 int h, const uint8_t *remap)
+{
+    uint32_t skipped = 0;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = src;
+        uint8_t *d = dst;
+        BLIT_CKEY0_PIX(s, d, remap, 0, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 1, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 2, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 3, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 4, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 5, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 6, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 7, skipped);
+        src += spitch;
+        dst += dpitch;
+    }
+#ifdef NX_PROF
+    nx_prof_add(NX_PROF_REMAP_PX_SKIP_KEY, skipped);
+#else
+    (void)skipped;
+#endif
+}
+
+static void blit8_remap_ckey0_w16(const uint8_t *src, int spitch,
+                                  uint8_t *dst, int dpitch,
+                                  int h, const uint8_t *remap)
+{
+    uint32_t skipped = 0;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = src;
+        uint8_t *d = dst;
+        BLIT_CKEY0_PIX(s, d, remap, 0, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 1, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 2, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 3, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 4, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 5, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 6, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 7, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 8, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 9, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 10, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 11, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 12, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 13, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 14, skipped);
+        BLIT_CKEY0_PIX(s, d, remap, 15, skipped);
+        src += spitch;
+        dst += dpitch;
+    }
+#ifdef NX_PROF
+    nx_prof_add(NX_PROF_REMAP_PX_SKIP_KEY, skipped);
+#else
+    (void)skipped;
+#endif
+}
+
+static void blit8_remap_ckey0_w32(const uint8_t *src, int spitch,
+                                  uint8_t *dst, int dpitch,
+                                  int h, const uint8_t *remap)
+{
+    uint32_t skipped = 0;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = src;
+        uint8_t *d = dst;
+        for (int i = 0; i < 32; i++)
+            BLIT_CKEY0_PIX(s, d, remap, i, skipped);
+        src += spitch;
+        dst += dpitch;
+    }
+#ifdef NX_PROF
+    nx_prof_add(NX_PROF_REMAP_PX_SKIP_KEY, skipped);
+#else
+    (void)skipped;
+#endif
+}
+
+/* Opaque remap, unrolled 16-wide (backdrops / solid strips). */
+static void blit8_remap_opaque_w16(const uint8_t *src, int spitch,
+                                   uint8_t *dst, int dpitch,
+                                   int h, const uint8_t *remap)
 {
     for (int y = 0; y < h; y++) {
         const uint8_t *s = src;
         uint8_t *d = dst;
-        if (!use_key) {
-            for (int x = 0; x < w; x++)
-                d[x] = remap[s[x]];
-        } else {
-            /* Skip transparent runs (typical sprite sheets). */
-            int x = 0;
+        d[0]  = remap[s[0]];  d[1]  = remap[s[1]];
+        d[2]  = remap[s[2]];  d[3]  = remap[s[3]];
+        d[4]  = remap[s[4]];  d[5]  = remap[s[5]];
+        d[6]  = remap[s[6]];  d[7]  = remap[s[7]];
+        d[8]  = remap[s[8]];  d[9]  = remap[s[9]];
+        d[10] = remap[s[10]]; d[11] = remap[s[11]];
+        d[12] = remap[s[12]]; d[13] = remap[s[13]];
+        d[14] = remap[s[14]]; d[15] = remap[s[15]];
+        src += spitch;
+        dst += dpitch;
+    }
+}
+
+/* Generic ckey0 RLE for arbitrary width (remainder after 16-wide strips). */
+static void blit8_remap_ckey0_rle(const uint8_t *src, int spitch,
+                                  uint8_t *dst, int dpitch,
+                                  int w, int h, const uint8_t *remap)
+{
+#ifdef NX_PROF
+    uint32_t skipped = 0;
+#endif
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = src;
+        uint8_t *d = dst;
+        int x = 0;
+        while (x < w) {
+            while (x < w && s[x] == 0) {
+#ifdef NX_PROF
+                skipped++;
+#endif
+                x++;
+            }
             while (x < w) {
-                while (x < w && remap[s[x]] == key)
-                    x++;
-                while (x < w) {
-                    uint8_t p = remap[s[x]];
-                    if (p == key)
-                        break;
-                    d[x] = p;
-                    x++;
-                }
+                uint8_t raw = s[x];
+                if (raw == 0)
+                    break;
+                d[x] = remap[raw];
+                x++;
             }
         }
         src += spitch;
         dst += dpitch;
     }
+#ifdef NX_PROF
+    nx_prof_add(NX_PROF_REMAP_PX_SKIP_KEY, skipped);
+#endif
+}
+
+/*
+ * Cover width w with unrolled 16/8 strips; return bytes consumed from left.
+ * Used for wide/odd blits (patterns, clipped sprites, UI).
+ */
+static int blit8_remap_ckey0_strips(const uint8_t *src, int spitch,
+                                    uint8_t *dst, int dpitch,
+                                    int w, int h, const uint8_t *remap)
+{
+    int x = 0;
+    while (x + 16 <= w) {
+        blit8_remap_ckey0_w16(src + x, spitch, dst + x, dpitch, h, remap);
+        x += 16;
+    }
+    if (x + 8 <= w) {
+        blit8_remap_ckey0_w8(src + x, spitch, dst + x, dpitch, h, remap);
+        x += 8;
+    }
+    return x;
+}
+
+static int blit8_remap_opaque_strips(const uint8_t *src, int spitch,
+                                     uint8_t *dst, int dpitch,
+                                     int w, int h, const uint8_t *remap)
+{
+    int x = 0;
+    while (x + 16 <= w) {
+        blit8_remap_opaque_w16(src + x, spitch, dst + x, dpitch, h, remap);
+        x += 16;
+    }
+    return x;
+}
+
+static void blit8_remap_rows(const uint8_t *src, int spitch,
+                             uint8_t *dst, int dpitch,
+                             int w, int h, const uint8_t *remap,
+                             int use_key, uint8_t key)
+{
+#ifdef NX_PROF
+    nx_prof_add(NX_PROF_REMAP_CALLS, 1);
+    nx_prof_add(NX_PROF_REMAP_PX_TOTAL, (uint32_t)(w * h));
+    if (!use_key)
+        nx_prof_add(NX_PROF_REMAP_OPAQUE, 1);
+    else if (key == remap[0])
+        nx_prof_add(NX_PROF_REMAP_CKEY_SRC0, 1);
+    else
+        nx_prof_add(NX_PROF_REMAP_CKEY_SLOW, 1);
+#endif
+
+    /* ---- colorkey-0 (src index 0 transparent) ---- */
+    if (use_key && key == remap[0]) {
+        if (w == 8) {
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_W8, 1);
+#endif
+            blit8_remap_ckey0_w8(src, spitch, dst, dpitch, h, remap);
+            return;
+        }
+        if (w == 16) {
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_W16, 1);
+#endif
+            blit8_remap_ckey0_w16(src, spitch, dst, dpitch, h, remap);
+            return;
+        }
+        if (w == 32) {
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_W32, 1);
+#endif
+            blit8_remap_ckey0_w32(src, spitch, dst, dpitch, h, remap);
+            return;
+        }
+        if (w > 16) {
+            int done = blit8_remap_ckey0_strips(src, spitch, dst, dpitch, w, h, remap);
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_CHUNK, 1);
+#endif
+            if (done < w)
+                blit8_remap_ckey0_rle(src + done, spitch, dst + done, dpitch,
+                                     w - done, h, remap);
+            return;
+        }
+        /* 1..7 or 9..15: one optional 8-strip + RLE rem */
+        if (w > 8) {
+            blit8_remap_ckey0_w8(src, spitch, dst, dpitch, h, remap);
+            blit8_remap_ckey0_rle(src + 8, spitch, dst + 8, dpitch, w - 8, h, remap);
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_CHUNK, 1);
+#endif
+            return;
+        }
+#ifdef NX_PROF
+        nx_prof_add(NX_PROF_BLIT_SLOW, 1);
+#endif
+        blit8_remap_ckey0_rle(src, spitch, dst, dpitch, w, h, remap);
+        return;
+    }
+
+    /* ---- opaque remap: strip into 16-wide when possible ---- */
+    if (!use_key) {
+        if (w == 16) {
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_W16, 1);
+#endif
+            blit8_remap_opaque_w16(src, spitch, dst, dpitch, h, remap);
+            return;
+        }
+        if (w > 16) {
+            int done = blit8_remap_opaque_strips(src, spitch, dst, dpitch, w, h, remap);
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_FAST_CHUNK, 1);
+#endif
+            if (done >= w)
+                return;
+            src += done;
+            dst += done;
+            w -= done;
+        } else {
+#ifdef NX_PROF
+            nx_prof_add(NX_PROF_BLIT_SLOW, 1);
+#endif
+        }
+        for (int y = 0; y < h; y++) {
+            const uint8_t *s = src;
+            uint8_t *d = dst;
+            int x = 0;
+            for (; x + 4 <= w; x += 4) {
+                d[x] = remap[s[x]];
+                d[x + 1] = remap[s[x + 1]];
+                d[x + 2] = remap[s[x + 2]];
+                d[x + 3] = remap[s[x + 3]];
+            }
+            for (; x < w; x++)
+                d[x] = remap[s[x]];
+            src += spitch;
+            dst += dpitch;
+        }
+        return;
+    }
+
+    /* ---- slow colorkey (key != remap[0]) — rare ---- */
+#ifdef NX_PROF
+    nx_prof_add(NX_PROF_BLIT_SLOW, 1);
+#endif
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = src;
+        uint8_t *d = dst;
+        int x = 0;
+        while (x < w) {
+            while (x < w && remap[s[x]] == key)
+                x++;
+            while (x < w) {
+                uint8_t p = remap[s[x]];
+                if (p == key)
+                    break;
+                d[x] = p;
+                x++;
+            }
+        }
+        src += spitch;
+        dst += dpitch;
+    }
+}
+
+/*
+ * Hot path for 16×16 map tiles: skip SDL_BlitSurface setup when possible.
+ * Handles edge clipping; src may be XIP+remap or a RAM tile_patch.
+ */
+int SDL_GW_BlitTile16(SDL_Surface *src, int srcx, int srcy,
+                      SDL_Surface *dst, int dstx, int dsty)
+{
+    if (!src || !dst || !src->pixels || !dst->pixels || !src->format || !dst->format)
+        return -1;
+    if (src->format->BytesPerPixel != 1 || dst->format->BytesPerPixel != 1)
+        return -1;
+    if (gw_surface_make_writable(dst) != 0)
+        return -1;
+
+    SDL_Rect s = {(Sint16)srcx, (Sint16)srcy, 16, 16};
+    SDL_Rect d = {(Sint16)dstx, (Sint16)dsty, 0, 0};
+    if (!gw_clip_blit(src, &s, dst, &d))
+        return 0;
+
+    int spitch = src->pitch;
+    const uint8_t *sp = (const uint8_t *)src->pixels;
+    if (src->flags & SDL_GW_BOTTOMUP) {
+        sp += (size_t)(src->h - 1 - s.y) * (size_t)spitch + (size_t)s.x;
+        spitch = -spitch;
+    } else {
+        sp += (size_t)s.y * (size_t)spitch + (size_t)s.x;
+    }
+    uint8_t *dp = (uint8_t *)dst->pixels +
+                  (size_t)d.y * (size_t)dst->pitch + (size_t)d.x;
+
+    int use_key = (src->flags & SDL_SRCCOLORKEY) != 0;
+    uint8_t ckey = (uint8_t)src->format->colorkey;
+
+    if (src->gw_index_remap) {
+        blit8_remap_rows(sp, spitch, dp, dst->pitch, s.w, s.h,
+                         src->gw_index_remap, use_key, ckey);
+    } else if (use_key) {
+        blit8_colorkey_rows(sp, spitch, dp, dst->pitch, s.w, s.h, ckey);
+    } else {
+        blit8_copy_rows(sp, spitch, dp, dst->pitch, s.w, s.h);
+    }
+    return 0;
 }
 
 int SDL_BlitSurface(SDL_Surface *src, SDL_Rect *srcrect, SDL_Surface *dst, SDL_Rect *dstrect)

@@ -3,6 +3,7 @@
 #include "graphics.h"
 #include "tileset.h"
 #include "tileset.fdh"
+#include "../common/nx_prof.h"
 using namespace Graphics;
 
 extern const char *tileset_names[];		// from stagedata.cpp
@@ -155,31 +156,47 @@ char fname[MAXPATHLEN];
 void Tileset::draw_tile(int x, int y, int t)
 {
 #ifdef NXENGINE_GW
-	if (t >= 0 && t < 256 && tile_patch[t]) {
-		static SDL_Surface wrap;
-		static SDL_PixelFormat fmt;
-		static int inited;
-		if (!inited) {
-			memset(&wrap, 0, sizeof(wrap));
-			memset(&fmt, 0, sizeof(fmt));
-			fmt.BitsPerPixel = 8;
-			fmt.BytesPerPixel = 1;
-			wrap.format = &fmt;
-			wrap.w = TILE_W;
-			wrap.h = TILE_H;
-			wrap.pitch = TILE_W;
-			inited = 1;
+	/* Tile 0 is empty air in all stock tilesets — never drawn. */
+	if (t == 0)
+		return;
+
+	nx_prof_add(NX_PROF_TILE_DRAW, 1);
+	SDL_Surface *dst = screen ? screen->GetSDLSurface() : NULL;
+	if (dst && tileset) {
+		if (t >= 0 && t < 256 && tile_patch[t]) {
+			static SDL_Surface wrap;
+			static SDL_PixelFormat fmt;
+			static int inited;
+			if (!inited) {
+				memset(&wrap, 0, sizeof(wrap));
+				memset(&fmt, 0, sizeof(fmt));
+				fmt.BitsPerPixel = 8;
+				fmt.BytesPerPixel = 1;
+				wrap.format = &fmt;
+				wrap.w = TILE_W;
+				wrap.h = TILE_H;
+				wrap.pitch = TILE_W;
+				inited = 1;
+			}
+			wrap.pixels = tile_patch[t];
+			nx_prof_add(NX_PROF_TILE_BLIT16, 1);
+			nx_prof_add(NX_PROF_TILE_BLIT16_PATCH, 1);
+			SDL_GW_BlitTile16(&wrap, 0, 0, dst, x, y);
+			return;
 		}
-		wrap.pixels = tile_patch[t];
-		NXSurface nxs(&wrap, false);
-		DrawSurface(&nxs, x, y);
+		int srcx = (t % 16) * TILE_W;
+		int srcy = (t / 16) * TILE_H;
+		nx_prof_add(NX_PROF_TILE_BLIT16, 1);
+		SDL_GW_BlitTile16(tileset->GetSDLSurface(), srcx, srcy, dst, x, y);
 		return;
 	}
 #endif
 	// 16 tiles per row on all tilesheet
 	int srcx = (t % 16) * TILE_W;
 	int srcy = (t / 16) * TILE_H;
-	
+
+	nx_prof_add(NX_PROF_TILE_DRAW, 1);
+	nx_prof_add(NX_PROF_TILE_DRAW_FALLBACK, 1);
 	DrawSurface(tileset, x, y, srcx, srcy, TILE_W, TILE_H);
 }
 

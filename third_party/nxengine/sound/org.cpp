@@ -17,6 +17,7 @@
 #endif
 
 #include "../common/basics.h"
+#include "../common/nx_prof.h"
 #include "org.h"
 #include "pxt.h"			// for loading drums
 #include "sslib.h"			// SAMPLE_RATE
@@ -1110,20 +1111,56 @@ int out_position;
 	// save beat # of the first beat in buffer for calculating current beat for TrackFuncs
 	final_buffer[current_buffer].firstbeat = song.beat;
 	
+#ifndef NXENGINE_GW
+	nx_prof_add(NX_PROF_ORG_GEN, 1);
+#endif
+
 #ifdef NXENGINE_GW
 	/* Mix each channel through the shared scratch into the final buffer. */
 	{
 		signed short *final = final_buffer[current_buffer].samples;
 		int len = buffer_samples * 2;
 		memset(final, 0, (size_t)len * sizeof(signed short));
+		nx_prof_add(NX_PROF_ORG_GEN, 1);
 
 		for (m = 0; m < 16; m++)
 		{
-			note_channel[m].samples_so_far = 0;
-			note_channel[m].outpos = 0;
-			note_channel[m].outbuffer = gw_scratch_buf;
+			stNoteChannel *chan = &note_channel[m];
+			stInstrument *track = &song.instrument[m];
+
+			chan->samples_so_far = 0;
+			chan->outpos = 0;
+			chan->outbuffer = gw_scratch_buf;
+
+			/*
+			 * Idle channel: nothing playing and no note event this beat.
+			 * Skip NextBeat / ForceSamplePos memset / mix entirely (~half the chans).
+			 * Still record loop_note when we pass loop_start (same as NextBeat).
+			 */
+			if (chan->length == 0 &&
+			    (track->curnote >= track->nnotes ||
+			     track->note[track->curnote].beat > song.beat))
+			{
+				if (song.beat == song.loop_start && track->curnote < track->nnotes)
+					track->loop_note = track->curnote;
+				nx_prof_add(NX_PROF_ORG_CHAN_MIX, 1);
+				nx_prof_add(NX_PROF_ORG_CHAN_SILENT, 1);
+				continue;
+			}
+
 			NextBeat(m);
+
+			/* Volume/pan-only events leave samples_so_far == 0 — no audio to mix. */
+			if (chan->samples_so_far == 0)
+			{
+				nx_prof_add(NX_PROF_ORG_CHAN_MIX, 1);
+				nx_prof_add(NX_PROF_ORG_CHAN_SILENT, 1);
+				continue;
+			}
+
 			ForceSamplePos(m, buffer_samples);
+			nx_prof_add(NX_PROF_ORG_CHAN_MIX, 1);
+
 			for (int i = 0; i < len; i++)
 			{
 				int mixed = (int)final[i] + (int)gw_scratch_buf[i];

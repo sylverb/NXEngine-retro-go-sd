@@ -188,6 +188,9 @@ void SDL_FreeSurface(SDL_Surface *surface);
 int SDL_LockSurface(SDL_Surface *surface);
 void SDL_UnlockSurface(SDL_Surface *surface);
 int SDL_BlitSurface(SDL_Surface *src, SDL_Rect *srcrect, SDL_Surface *dst, SDL_Rect *dstrect);
+/* Fast 16×16 tile blit (map tileset / patches). Clips; 8bpp only. */
+int SDL_GW_BlitTile16(SDL_Surface *src, int srcx, int srcy,
+                      SDL_Surface *dst, int dstx, int dsty);
 int SDL_FillRect(SDL_Surface *dst, SDL_Rect *dstrect, Uint32 color);
 int SDL_SetColorKey(SDL_Surface *surface, Uint32 flag, Uint32 key);
 int SDL_SetAlpha(SDL_Surface *surface, Uint32 flag, Uint8 alpha);

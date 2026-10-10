@@ -41,6 +41,12 @@ CORE_C_DEFS += \
 -DGW_PACK_STDIO_WRAP=1 \
 -DGW_NX_FS_ROOT=\"/homebrews\"
 
+# Opt probe logs on UART (~1 Hz). Usage: make NX_PROF=1
+NX_PROF ?= 0
+ifeq ($(NX_PROF),1)
+CORE_C_DEFS += -DNX_PROF=1
+endif
+
 CORE_LDLIBS := -lm \
 	-Wl,--wrap=core_fread \
 	-Wl,--wrap=core_fwrite \

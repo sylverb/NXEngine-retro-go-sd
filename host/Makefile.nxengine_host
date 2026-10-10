@@ -4,6 +4,7 @@
 #   ./CaveStory_host          # runs from CaveStory/ (cwd set by wrapper)
 #
 # Requires: SDL 1.2 (brew: sdl12-compat) — no SDL_ttf (bitmap font).
+# Opt probes: stdout lines "nx_prof: ..." (~1 Hz). Off: make host NX_PROF=0
 
 NX_ROOT      := third_party/nxengine
 NX_DATA_ROOT := CaveStory
@@ -11,6 +12,8 @@ HOST_NX_ELF  := build/host/nxengine/nxengine
 HOST_NX_BIN  := CaveStory_host
 HOST_NX_BUILD := build/host/nxengine
 
+ECHO ?= echo
+V ?=
 HOST_NX_CC  ?= cc
 HOST_NX_CXX ?= c++
 
@@ -24,7 +27,12 @@ else
 HOST_NX_SDL_CFLAGS += -I/opt/homebrew/include -I/usr/local/include
 endif
 
+# Optimization probe logs (~1 Hz). Disable: make host NX_PROF=0
+NX_PROF ?= 1
 HOST_NX_DEFS := -D_FILE_OFFSET_BITS=64
+ifeq ($(NX_PROF),1)
+HOST_NX_DEFS += -DNX_PROF=1
+endif
 
 # macOS has no <endian.h>; Linux/glibc does. Only inject the shim on Darwin.
 UNAME_S := $(shell uname -s)
@@ -86,6 +94,7 @@ HOST_NX_SRCS := \
 	$(NX_ROOT)/common/InitList.cpp \
 	$(NX_ROOT)/common/misc_comm.cpp \
 	$(NX_ROOT)/common/stat.cpp \
+	$(NX_ROOT)/common/nx_prof.cpp \
 	$(NX_ROOT)/common/StringList.cpp \
 	$(NX_ROOT)/endgame/credits.cpp \
 	$(NX_ROOT)/endgame/CredReader.cpp \

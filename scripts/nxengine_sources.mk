@@ -83,6 +83,7 @@ third_party/nxengine/common/StringList.cpp \
 third_party/nxengine/common/bufio.cpp \
 third_party/nxengine/common/misc_comm.cpp \
 third_party/nxengine/common/stat.cpp \
+third_party/nxengine/common/nx_prof.cpp \
 third_party/nxengine/console.cpp \
 third_party/nxengine/debug.cpp \
 third_party/nxengine/endgame/CredReader.cpp \

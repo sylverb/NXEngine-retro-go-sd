@@ -7,6 +7,7 @@
 #include "palette.fdh"
 #include "nxsurface.h"
 #include "nxsurface.fdh"
+#include "../common/nx_prof.h"
 #ifdef NXENGINE_GW
 #include "gw_mem.h"
 #endif
@@ -159,6 +160,15 @@ void NXSurface::DrawSurface(NXSurface *src, \
 {
 SDL_Rect srcrect, dstrect;
 
+#ifdef NXENGINE_GW
+	/* SCALE is 1 on G&W — reject fully off-screen sprites before blit setup. */
+	if (dstx >= SCREEN_WIDTH || dsty >= SCREEN_HEIGHT ||
+	    dstx + wd <= 0 || dsty + ht <= 0) {
+		nx_prof_add(NX_PROF_DRAW_OFFSCREEN, 1);
+		return;
+	}
+#endif
+
 	srcrect.x = srcx * SCALE;
 	srcrect.y = srcy * SCALE;
 	srcrect.w = wd * SCALE;
@@ -166,6 +176,13 @@ SDL_Rect srcrect, dstrect;
 	
 	dstrect.x = dstx * SCALE;
 	dstrect.y = dsty * SCALE;
+
+#ifdef NX_PROF
+	if (wd == 16 && ht == 16)
+		nx_prof_add(NX_PROF_DRAW_16x16, 1);
+	else
+		nx_prof_add(NX_PROF_DRAW_OTHER, 1);
+#endif
 	
 	SDL_BlitSurface(src->fSurface, &srcrect, fSurface, &dstrect);
 }
@@ -282,6 +299,7 @@ NXFormat *NXSurface::Format()
 void NXSurface::Flip()
 {
 	SDL_Flip(fSurface);
+	nx_prof_frame();
 }
 
 /*

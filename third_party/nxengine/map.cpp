@@ -2,6 +2,7 @@
 #include "nx.h"
 #include "map.h"
 #include "map.fdh"
+#include "common/nx_prof.h"
 #ifdef NXENGINE_GW
 #include "gw_mem.h"
 extern "C" void common_emu_frame_loop_reset(void);
@@ -623,8 +624,24 @@ int scroll_x, scroll_y;
         for(x=0; x <= (SCREEN_WIDTH / TILE_W)+MAP_DRAW_EXTRA_X; x++)
         {
             int t = map.tiles[mapx+x][mapy+y];
-            if ((tileattr[t] & TA_FOREGROUND) == foreground)
+#ifdef NX_PROF
+			nx_prof_add(NX_PROF_MAP_CELLS, 1);
+#endif
+            /* Tile 0 = empty; skip before attr/blit (big win on open maps). */
+            if (t == 0) {
+#ifdef NX_PROF
+				nx_prof_add(NX_PROF_MAP_TILE0_SKIP, 1);
+#endif
+			} else if ((tileattr[t] & TA_FOREGROUND) != foreground) {
+#ifdef NX_PROF
+				nx_prof_add(NX_PROF_MAP_LAYER_SKIP, 1);
+#endif
+			} else {
+#ifdef NX_PROF
+				nx_prof_add(NX_PROF_MAP_DRAW_TILE, 1);
+#endif
                 draw_tile(blit_x, blit_y, t);
+			}
 
             blit_x += TILE_W;
         }
