@@ -226,6 +226,15 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     /* LUT8: 2×75 KiB FB + ~150 KiB bonus (matches Cave Story 8bpp assets). */
     lcd_setup_framebuffers(LCD_MODE_LUT8);
     lcd_clear_buffers();
+    /* Until the game sets its palette (the loading screens, and the firmware's own
+     * "Caching" bar while the pack goes into the flash): a CLUT of 16 colours, black but for
+     * the two of the battery icon's bars. The firmware draws those bars in fixed colours
+     * (0x07C0 green, 0xD940 red, RGB565) that it looks up by nearest colour; with no CLUT of
+     * ours, the green fell on the theme's green and the icon showed empty. Here they are
+     * exact (r5*255/31, g6*255/63, b5*255/31). With 32 colours or fewer the firmware also
+     * keeps its own colours in its overlay slots, so the text and bars keep the theme's. */
+    static const uint32_t boot_clut[16] = { 0x000000, 0x00fa00, 0xde2800 };
+    lcd_set_clut(boot_clut, 16);
     lcd_set_refresh_rate(GW_NX_FPS);
     common_emu_state.frame_time_10us = (int16_t)(100000 / GW_NX_FPS);
     common_emu_state.pause_after_frames = start_paused ? 2 : 0;
