@@ -2,6 +2,9 @@
 // Sound System
 // more or less, my own version of SDL_mixer
 
+#ifdef NXENGINE_GW
+#include "platform/gw_state.h"
+#endif
 #include <SDL/SDL.h>
 
 #ifdef _SDL_MIXER
@@ -70,6 +73,7 @@ char SSInit(void)
 	
 #ifdef NXENGINE_GW
 	mixbuffer = (uint8_t *)gw_alloc((size_t)obtained.samples * obtained.channels * 2u);
+	gw_state_raw(mixbuffer, (size_t)obtained.samples * obtained.channels * 2u);
 #else
 	mixbuffer = (uint8_t *)malloc(obtained.samples * obtained.channels * 2);
 #endif

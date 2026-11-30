@@ -106,6 +106,14 @@ build; `--ci-prepare` only needs the linked binary (no audio device).
 /data/homebrew/cavestory_profile.dat   ← save slot 0 (+ profile2.dat, …)
 ```
 
+### Save states
+
+Retro-Go save states work (PAUSE/SET menu, power-off and Resume). A state is a copy of the
+game's memory, about 800 KiB, so **it only loads with the `.bin`, the firmware and the `.nxpk`
+that made it**; after updating any of them the old states are refused and the game starts
+normally. The game's own saves (the floppy disks, `cavestory_profile.dat`) are not affected and
+are what carries a game over an update.
+
 Optional cover override: `/covers/homebrew/CaveStory_en.img` (JPEG ≤186×100,
 ≤10 KiB; stem matches the `.bin`). An embedded title-screen cover is packed
 into the GWHB when present under `src/assets/cover.png`.

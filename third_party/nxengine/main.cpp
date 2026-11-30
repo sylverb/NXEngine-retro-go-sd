@@ -16,6 +16,7 @@
 #include "main.fdh"
 #ifdef NXENGINE_GW
 #include "gw_mem.h"
+#include "platform/gw_state.h"
 #endif
 #if !defined(NXENGINE_GW)
 #include "platform/gw_pack.h"
@@ -257,6 +258,9 @@ bool freshstart;
 			weapon_introslide();
 		
 		gameloop();
+#ifdef NXENGINE_GW
+		gw_state_in_loop(0);
+#endif
 		game.stageboss.OnMapExit();
 		freshstart = false;
 	}
@@ -289,6 +293,9 @@ void gameloop(void)
 int32_t nexttick = 0;
 
 	game.switchstage.mapno = -1;
+#ifdef NXENGINE_GW
+	gw_state_in_loop(1);		// save states are taken and loaded only from in here
+#endif
 	
 	while(game.running && game.switchstage.mapno < 0)
 	{
@@ -479,6 +486,19 @@ void InitNewGame(bool with_intro)
 	game.switchstage.playerx = 10;
 	game.switchstage.playery = 8;
 	game.switchstage.eventonentry = (with_intro) ? 200 : 91;
+#ifdef NX_TEST_START   /* memory test builds only: a new game starts in a heavy map, armed */
+	{
+		static const int T[4] = { NX_TEST_START };      /* map, event, x, y */
+		game.switchstage.mapno = T[0];
+		game.switchstage.eventonentry = T[1];
+		game.switchstage.playerx = T[2];
+		game.switchstage.playery = T[3];
+		player->maxHealth = 50;
+		player->hp = 50;
+		player->weapons[WPN_POLARSTAR].hasWeapon = 1;
+		player->curWeapon = WPN_POLARSTAR;
+	}
+#endif
 	
 	fade.set_full(FADE_OUT);
 }

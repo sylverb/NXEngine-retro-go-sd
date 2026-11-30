@@ -17,6 +17,9 @@
 #endif
 
 #include "../common/basics.h"
+#ifdef NXENGINE_GW
+#include "platform/gw_state.h"
+#endif
 #include "../common/nx_prof.h"
 #include "org.h"
 #include "pxt.h"			// for loading drums
@@ -80,7 +83,10 @@ static int OrgVolume;
 static struct
 {
 	signed short *samples;	/* 256 samples; heap so BSS stays lean */
-} *wavetable;
+} *wavetable __attribute__((section(".bss.nx_nosave")));
+/* The wave table belongs to the session, not to a save state: 51 KiB that are the same after
+ * every start, in the firmware heap, wherever that puts them. So the pointer above is kept
+ * out of the states (cavestory.ld) and nothing else may keep a pointer into the table. */
 #else
 static struct
 {
@@ -387,10 +393,8 @@ signed char raw[256];
 		/* Contiguous PCM in RAM_EMU — AHB is already full of fonts/SIF. */
 		size_t hdr = 100 * sizeof(*wavetable);
 		size_t pcm = 100 * 256 * sizeof(signed short);
-		wavetable = (typeof(wavetable))ram_malloc(hdr);
-		signed short *blob = (signed short *)ram_malloc(pcm);
-		if (!wavetable) wavetable = (typeof(wavetable))ahb_malloc(hdr);
-		if (!blob) blob = (signed short *)ahb_malloc(pcm);
+		wavetable = (typeof(wavetable))ahb_malloc(hdr);
+		signed short *blob = (signed short *)ahb_malloc(pcm);
 		if (!wavetable || !blob)
 		{
 			fclose(fp);
@@ -621,6 +625,9 @@ int i;
 	}
 	for (i = 0; i < 2; i++)
 		final_buffer[i].samples = gw_final_bufs[i];
+	gw_state_raw(gw_org_scratch_bss, sizeof(gw_org_scratch_bss));	/* samples: raw bytes */
+	gw_state_raw(gw_org_final0_bss, sizeof(gw_org_final0_bss));
+	gw_state_raw(gw_org_final1_bss, sizeof(gw_org_final1_bss));
 #else
 	// initialize the per-channel output buffers
 	for(i=0;i<16;i++)

@@ -1,0 +1,4 @@
+core_malloc nx_malloc
+core_free nx_free
+core_realloc nx_realloc
+core_calloc nx_calloc

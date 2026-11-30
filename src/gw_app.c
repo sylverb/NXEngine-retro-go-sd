@@ -24,6 +24,7 @@
 #include "platform/gw_nx_config.h"
 #include "platform/gw_pack.h"
 #include "gw_mem.h"
+#include "platform/gw_state.h"
 
 void wdog_refresh(void);
 void HAL_Delay(uint32_t ms);
@@ -112,8 +113,8 @@ char *gw_nx_resolve_nxpk_path(char *buf, size_t buflen)
     return buf;
 }
 
-static bool SaveState(const char *path) { (void)path; return false; }
-static bool LoadState(const char *path) { (void)path; return false; }
+static bool SaveState(const char *path) { return gw_state_save(path); }
+static bool LoadState(const char *path) { return gw_state_load(path); }
 static void *Screenshot(void)
 {
     lcd_wait_for_vblank();
@@ -213,8 +214,7 @@ static void fatal_return_to_launcher(const char *line1, const char *line2)
 
 void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 {
-    (void)load_state;
-    (void)save_slot;
+    gw_state_set_boot(load_state, save_slot);
 
     odroid_system_init(APP_ID, GW_NX_SAMPLE_RATE);
     odroid_system_emu_init(&LoadState, &SaveState, &Screenshot,
@@ -222,6 +222,7 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
     /* DTCM bump for session-lifetime hot data (sprite dirs, font glyphs). */
     dtc_init();
+    gw_state_mark_dtc();
 
     /* LUT8: 2×75 KiB FB + ~150 KiB bonus (matches Cave Story 8bpp assets). */
     lcd_setup_framebuffers(LCD_MODE_LUT8);
@@ -231,6 +232,7 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     common_emu_state.pause_after_frames = start_paused ? 2 : 0;
 
     gw_mem_init();
+    gw_state_raw_init();
     gw_mem_log("boot");
     boot_banner("Cave Story", "loading pack...");
 
@@ -254,6 +256,17 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
         if (!gw_nx_resolve_nxpk_path(nxpk_path, sizeof(nxpk_path)))
             fatal_return_to_launcher("nxpk path", "too long");
         printf("NXEngine: loading %s\n", nxpk_path);
+#ifdef NX_TEST_RELOC
+        /* Test builds (make TEST_RELOC=1): a start with "Resume" uses a copy of the pack,
+         * <name>_b.nxpk, which the flash cache keeps at another address than the pack of a
+         * normal start. A state saved in one kind of start and loaded in the other then has
+         * to adjust its pointers into the pack. */
+        if (load_state) {
+            size_t n = strlen(nxpk_path);
+            if (n > 5 && n + 2 < sizeof(nxpk_path))
+                strcpy(nxpk_path + n - 5, "_b.nxpk");
+        }
+#endif
         pack = odroid_overlay_cache_file_in_flash(nxpk_path, &pack_sz, false);
         if (!pack || pack_sz == 0)
             fatal_return_to_launcher("missing nxpk", nxpk_path);
@@ -268,6 +281,8 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
         (void)probe;
         if (gw_pack_init(pack, pack_sz) != 0)
             fatal_return_to_launcher("bad nxpk", "clear flash cache");
+        gw_state_set_pack(pack, pack_sz);
+        gw_state_note_pack(nxpk_path);
     }
 #endif
     odroid_overlay_draw_progress_bar("Cave Story data", 100);
