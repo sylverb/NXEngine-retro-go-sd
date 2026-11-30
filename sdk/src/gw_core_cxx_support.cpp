@@ -76,10 +76,6 @@ static const char *heap_pool_name(const void *ptr)
 }
 #endif
 
-#ifdef NXENGINE_GW
-extern "C" void *gw_alloc_lr(size_t n, uint32_t lr);
-static uint32_t gw_new_lr;      /* caller of operator new, for the memory report */
-#endif
 extern "C" void *heap_alloc_mem(size_t s)
 {
     void *ptr = NULL;
@@ -103,11 +99,7 @@ extern "C" void *heap_alloc_mem(size_t s)
      * Object/Caret/FloatText recycle via freelists so bump stays bounded.
      */
     if (!ptr)
-    {
-        uint32_t lr = gw_new_lr ? gw_new_lr : (uint32_t)(uintptr_t)__builtin_return_address(0);
-        gw_new_lr = 0;
-        ptr = gw_alloc_lr(s, lr);        /* (memory report: who asked) */
-    }
+        ptr = gw_alloc(s);
 #else
     /* Prefer AHB (malloc/free) only when needed for deleteable C++.
      * Session-lifetime objects go to DTCM then RAM_EMU so AHB stays
@@ -197,15 +189,8 @@ void operator delete[](void *p) noexcept { std::free(p); }
 void operator delete(void *p, size_t) noexcept { std::free(p); }
 void operator delete[](void *p, size_t) noexcept { std::free(p); }
 #else
-#ifdef NXENGINE_GW
-__attribute__((noinline)) void *operator new(size_t s)
-{ gw_new_lr = (uint32_t)(uintptr_t)__builtin_return_address(0); return heap_alloc_mem(s); }
-__attribute__((noinline)) void *operator new[](size_t s)
-{ gw_new_lr = (uint32_t)(uintptr_t)__builtin_return_address(0); return heap_alloc_mem(s); }
-#else
 void *operator new(size_t s) { return heap_alloc_mem(s); }
 void *operator new[](size_t s) { return heap_alloc_mem(s); }
-#endif
 
 /* AHB pointers are freeable; bump-pool pointers are not. */
 static void heap_free_mem(void *p)

@@ -198,14 +198,37 @@ static void *bonus_malloc(size_t n)
 
 static void *gw_alloc_from(size_t n, uint32_t lr);
 
+/* Test builds (make MEMLOG=1): who called operator new, for the memory report. The SDK's
+ * operator new (sdk/src/gw_core_cxx_support.cpp, not to be touched: an sdk sync overwrites
+ * it) reaches gw_alloc() through heap_alloc_mem(), so the caller seen there would always be
+ * the SDK's. The Makefile wraps the two operators at link time instead (--wrap=_Znwj,
+ * --wrap=_Znaj) and these note the real caller on the way in. Other builds do not wrap, and
+ * new goes straight to the SDK's. */
+#ifdef NX_MEMLOG
+static uint32_t s_new_lr;
+void *__real__Znwj(size_t n);
+void *__real__Znaj(size_t n);
+void *__wrap__Znwj(size_t n)
+{
+	s_new_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+	return __real__Znwj(n);
+}
+void *__wrap__Znaj(size_t n)
+{
+	s_new_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+	return __real__Znaj(n);
+}
+#endif
+
 void *gw_alloc(size_t n)
 {
-	return gw_alloc_from(n, (uint32_t)(uintptr_t)__builtin_return_address(0));
-}
-
-/* For operator new (heap_alloc_mem): the caller that matters is the one of new. */
-void *gw_alloc_lr(size_t n, uint32_t lr)
-{
+	uint32_t lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+#ifdef NX_MEMLOG
+	if (s_new_lr) {
+		lr = s_new_lr;
+		s_new_lr = 0;
+	}
+#endif
 	return gw_alloc_from(n, lr);
 }
 

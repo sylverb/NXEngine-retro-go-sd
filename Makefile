@@ -81,6 +81,11 @@ CORE_LDLIBS := -lm \
 	-Wl,--wrap=core_ferror \
 	-Wl,--wrap=core_fgetc
 
+# (MEMLOG=1: the memory report wants the caller of operator new, see gw_mem.c)
+ifeq ($(MEMLOG),1)
+CORE_LDLIBS += -Wl,--wrap=_Znwj -Wl,--wrap=_Znaj
+endif
+
 # malloc/free/realloc/calloc of the core → its own heap (nx_heap.c) instead of
 # the firmware's AHB heap; the SDK first renames them to core_*, this renames
 # those to nx_* (save states, phase 1).
