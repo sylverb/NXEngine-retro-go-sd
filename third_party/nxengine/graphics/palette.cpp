@@ -41,9 +41,22 @@ int i;
 	/* BMP palettes are often 256 slots with ~16 real colors; registering
 	 * unused slots fills the CLUT with junk → nearest-match garbage and
 	 * wrong collision-looking scenery after TRA. Only map used indices. */
+	/* The colorkey is BLACK (NXSurface: SDL_MapRGB(0, 0, 0)), wherever the image's palette
+	 * has it. In most .pbm files that is entry 0, and entry 0 used to be taken for the key
+	 * in all of them. But Face.pbm, NpcMaze.pbm and casts.pbm have WHITE there, and
+	 * NpcKings.pbm a blue: those pixels were drawn transparent. Curly's portrait, whose face
+	 * is that white, showed the text box through it. Keyed by the first black entry instead;
+	 * an image with no black keeps entry 0, as before. */
+	int key_src = 0;
+	for (i = 0; i < pal->ncolors && i < MAX_COLORS; i++) {
+		if (!pal->colors[i].r && !pal->colors[i].g && !pal->colors[i].b) {
+			key_src = i;
+			break;
+		}
+	}
 	uint8_t used[MAX_COLORS];
 	memset(used, 0, sizeof(used));
-	used[0] = 1; /* black / colorkey */
+	used[key_src] = 1; /* black / colorkey */
 	if (sfc->pixels && sfc->w > 0 && sfc->h > 0) {
 		const int bottomup = (sfc->flags & 0x10000000u) != 0; /* SDL_GW_BOTTOMUP */
 		for (int y = 0; y < sfc->h; y++) {
@@ -100,14 +113,16 @@ int i;
 			for (i = 0; i < MAX_COLORS; i++)
 				table[i] = (Uint8)remap[i];
 			/*
-			 * Cave Story .pbm colorkey is always source index 0 (black).
+			 * The colorkey as a screen index: where the image's black went
+			 * (key_src, above; entry 0 in most files, which keeps the blitter's
+			 * fast path for "source index 0 is transparent").
 			 * Do NOT remap format->colorkey through the table repeatedly —
 			 * after the first palette_add it already holds a screen index,
 			 * and table[screen_idx] corrupts transparency (wrong colors +
 			 * more opaque pixels → slower blits).
 			 */
 			if (sfc->flags & SDL_SRCCOLORKEY)
-				sfc->format->colorkey = table[0];
+				sfc->format->colorkey = table[key_src];
 		}
 	}
 #else
