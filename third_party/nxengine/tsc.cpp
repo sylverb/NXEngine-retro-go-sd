@@ -21,6 +21,78 @@
 static ScriptInstance curscript;
 static int lastammoinc = 0;
 
+#ifdef NXENGINE_GW
+/*
+ * The scripts of a page, by number. Upstream indexes a pointer array with the
+ * script number, and numbers go up to 9999 while a file has at most ~100
+ * scripts: ArmsItem (#7038) and Arthur's House (#6011) each cost a 32 KiB
+ * table of bump memory that is never given back, about 76 KiB in a game, and
+ * a table that did not fit left the scripts above it out without a word.
+ * Here: a short list sorted by number, 8 bytes per script the file has.
+ */
+class ScriptTable
+{
+public:
+	ScriptTable() : nitems(0), cap(0), items(NULL) {}
+
+	DBuffer *get(int no)
+	{
+		int i = find(no);
+		return (i < nitems && items[i].no == no) ? items[i].script : NULL;
+	}
+
+	// false: no memory for it (the caller drops the script)
+	bool put(int no, DBuffer *script)
+	{
+		int i = find(no);
+		if (i < nitems && items[i].no == no) { items[i].script = script; return true; }
+		if (nitems == cap)
+		{
+			int newcap = cap ? cap * 2 : 128;
+			Entry *neu = cap ? (Entry *)gw_grow(items, (size_t)cap * sizeof(Entry), (size_t)newcap * sizeof(Entry))
+			                 : (Entry *)gw_alloc((size_t)newcap * sizeof(Entry));
+			if (!neu) return false;
+			items = neu;
+			cap = newcap;
+		}
+		memmove(&items[i + 1], &items[i], (size_t)(nitems - i) * sizeof(Entry));
+		items[i].no = no;
+		items[i].script = script;
+		nitems++;
+		return true;
+	}
+
+	// frees the scripts and empties the list (its memory is kept for the next file)
+	void Clear()
+	{
+		for (int i = 0; i < nitems; i++)
+			delete items[i].script;         // AHB map scripts free; bump pages no-op
+		nitems = 0;
+	}
+
+private:
+	struct Entry { int no; DBuffer *script; };
+	int nitems, cap;
+	Entry *items;
+
+	int find(int no)        // first index whose number is >= no
+	{
+		int lo = 0, hi = nitems;
+		while (lo < hi)
+		{
+			int mid = (lo + hi) / 2;
+			if (items[mid].no < no) lo = mid + 1; else hi = mid;
+		}
+		return lo;
+	}
+};
+
+struct ScriptPage
+{
+	ScriptTable scripts;
+	void Clear() { scripts.Clear(); }
+};
+#else
 struct ScriptPage
 {
 	// a variable-length array of pointers to compiled script code
@@ -43,6 +115,7 @@ struct ScriptPage
 #endif
 	}
 };
+#endif
 
 ScriptPage script_pages[NUM_SCRIPT_PAGES];
 
@@ -180,28 +253,6 @@ bool result;
 		return 1;
 	}
 
-#ifdef NXENGINE_GW
-	/* Dense pointer table sized to max script # (ArmsItem ~7038 → ~28 KiB),
-	 * not a blanket 10000×4×pages that ate the LUT8 bonus pool. */
-	{
-		int maxn = 0;
-		const char *p = buf;
-		const char *end = buf + fsize;
-		while (p < end) {
-			if (*p++ != '#')
-				continue;
-			int n = 0, digits = 0;
-			while (digits < 4 && p < end && *p >= '0' && *p <= '9') {
-				n = n * 10 + (*p - '0');
-				p++;
-				digits++;
-			}
-			if (digits && n > maxn)
-				maxn = n;
-		}
-		page->scripts.EnsureAlloc(maxn + 1);
-	}
-#endif
 	
 	// now "compile" all the scripts in the TSC
 	//int top_script = CompileScripts(buf, fsize, base);
@@ -322,7 +373,16 @@ char cmdbuf[4] = { 0 };
 			else
 			{
 				script = new DBuffer;
+#ifdef NXENGINE_GW
+				if (script && !page->scripts.put(scriptno, script))
+				{
+					staterr("tsc_compile: no memory for script #%04d", scriptno);
+					delete script;
+					script = NULL;
+				}
+#else
 				page->scripts.put(scriptno, script);
+#endif
 			}
 		}
 		else if (ch == '<' && script)
