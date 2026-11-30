@@ -63,11 +63,15 @@ LOCALES: dict[str, Locale] = {
     ),
     "es": Locale(
         id="es",
-        name="Spanish (Orden 1.22)",
-        url=f"{BASE_URL}/Cave%20Story%20ESP%201.22.rar",
+        name="Spanish (Pedro Baeza / Vagrant, played to the end)",
+        # data/ only, laid over the English base. Pedro Baeza's translation with the maps that
+        # failed fixed from Vagrant Traducciones', adapted and played from start to end on
+        # NXEngine (Raspberry Pi) by Kactius and Re_tux; with the ñ restored for the G&W.
+        # Credits: extras/cavestory/README.md next to the zip.
+        url="https://julenvitoria.github.io/game-prep-retro-go-sd/extras/cavestory/cavestory-es-rpi-data.zip",
         nxpk="cavestory_es.nxpk",
         kind="overlay",
-        notes="Requires unrar/bsdtar for .rar (CI installs unrar).",
+        notes="Replaces Orden 1.22, whose Start.tsc lacks event #0091: a new game stays black after the intro.",
     ),
     "fi": Locale(
         id="fi",
