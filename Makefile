@@ -20,6 +20,8 @@ CORE_C_SOURCES := \
 src/gw_app.c \
 src/platform/gw_flash_assets.c \
 src/platform/gw_mem.c \
+src/platform/gw_state.c \
+src/platform/nx_heap.c \
 src/platform/gw_pack.c \
 src/platform/sdl_gw.c \
 src/platform/gw_libc_stubs.c
@@ -41,6 +43,28 @@ CORE_C_DEFS += \
 -DGW_PACK_STDIO_WRAP=1 \
 -DGW_NX_FS_ROOT=\"/homebrews\"
 
+# Test builds: memory report on every stage load (/data/homebrew/cavestory_mem.txt) and a log
+# of every save-state attempt (/data/homebrew/cavestory_state.txt). Usage: make MEMLOG=1
+ifeq ($(MEMLOG),1)
+CORE_C_DEFS += -DNX_MEMLOG=1
+endif
+
+# Test builds: a start with "Resume" loads a copy of the pack (<name>_b.nxpk, which you put
+# on the card next to the pack), so a save state has to adjust its pointers into the pack.
+# Usage: make TEST_RELOC=1 MEMLOG=1
+ifeq ($(TEST_RELOC),1)
+CORE_C_DEFS += -DNX_TEST_RELOC=1
+endif
+
+# Memory test builds: a new game starts in a heavy map, with the Polar Star and 50 HP.
+# Usage: make TEST_START=weed   (Grasstown)   or   make TEST_START=sand   (Sand Zone)
+ifeq ($(TEST_START),weed)
+CORE_C_DEFS += -DNX_TEST_START=6,94,4,12
+endif
+ifeq ($(TEST_START),sand)
+CORE_C_DEFS += -DNX_TEST_START=10,94,18,32
+endif
+
 # Opt probe logs on UART (~1 Hz). Usage: make NX_PROF=1
 NX_PROF ?= 0
 ifeq ($(NX_PROF),1)
@@ -56,6 +80,16 @@ CORE_LDLIBS := -lm \
 	-Wl,--wrap=core_feof \
 	-Wl,--wrap=core_ferror \
 	-Wl,--wrap=core_fgetc
+
+# (MEMLOG=1: the memory report wants the caller of operator new, see gw_mem.c)
+ifeq ($(MEMLOG),1)
+CORE_LDLIBS += -Wl,--wrap=_Znwj -Wl,--wrap=_Znaj
+endif
+
+# malloc/free/realloc/calloc of the core → its own heap (nx_heap.c) instead of
+# the firmware's AHB heap; the SDK first renames them to core_*, this renames
+# those to nx_* (save states, phase 1).
+CORE_EXTRA_REDEFINE_SYMS := src/platform/nx_heap_redefine_syms.txt
 
 # Hot .text → ITCM; sprite dirs / font pixels → DTCM via dtc_*.
 CORE_LDSCRIPT := cavestory.ld

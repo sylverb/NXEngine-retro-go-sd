@@ -73,9 +73,19 @@ SECTIONS
   } >RAM_EMU :text
 
   . = ALIGN(8);
+  /* Save states (gw_state.c) copy .data and .bss between the __NX_SAVE_* marks. What comes
+   * first is the session's, not the game's: the SDK bridge (firmware pointers, newlib's
+   * reent) and the state code's own variables. */
   .data :
   {
+    *gw_core_bridge.o(.data*)
+    *gw_core_i18n.o(.data*)
+    *gw_core_cxx_support.o(.data*)
+    . = ALIGN(8);
+    __NX_SAVE_DATA_START__ = .;
     *(.data*)
+    . = ALIGN(8);
+    __NX_SAVE_DATA_END__ = .;
   } >RAM_EMU :data
 
   __CORE_CODE_END__ = .;
@@ -83,9 +93,16 @@ SECTIONS
   . = ALIGN(8);
   .bss (NOLOAD) :
   {
+    *(.bss.nx_nosave)
+    *gw_core_bridge.o(.bss* COMMON)
+    *gw_core_i18n.o(.bss* COMMON)
+    *gw_core_cxx_support.o(.bss* COMMON)
+    . = ALIGN(8);
+    __NX_SAVE_BSS_START__ = .;
     *(.bss*)
     *(COMMON)
     . = ALIGN(8);
+    __NX_SAVE_BSS_END__ = .;
   } >RAM_EMU :data
 
   __CORE_BSS_END__ = .;

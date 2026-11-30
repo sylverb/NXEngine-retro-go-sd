@@ -81,16 +81,20 @@ private:
 /* Non-zero while compiling SP_MAP scripts (reclaimed every TRA). */
 extern int dbuf_ahb_mode;
 
+/* (script text and bytecode are raw bytes: see gw_state_raw) */
+extern "C" void gw_state_raw(const void *p, size_t n);
 static inline uint8_t *dbuf_alloc(size_t n)
 {
-	if (dbuf_ahb_mode)
-		return (uint8_t *)gw_alloc_ahb(n);
-	return (uint8_t *)gw_alloc(n);
+	uint8_t *p = dbuf_ahb_mode ? (uint8_t *)gw_alloc_ahb(n) : (uint8_t *)gw_alloc(n);
+	gw_state_raw(p, n);
+	return p;
 }
 static inline void dbuf_free(uint8_t *p) { gw_free_ahb(p); }
 static inline uint8_t *dbuf_grow(uint8_t *old, int old_size, int new_size)
 {
-	return (uint8_t *)gw_grow(old, (size_t)old_size, (size_t)new_size);
+	uint8_t *p = (uint8_t *)gw_grow(old, (size_t)old_size, (size_t)new_size);
+	gw_state_raw(p, (size_t)new_size);
+	return p;
 }
 #endif
 

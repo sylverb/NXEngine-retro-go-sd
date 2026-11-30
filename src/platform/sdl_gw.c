@@ -10,6 +10,7 @@
 #include "gw_lcd.h"
 #include "gw_audio.h"
 #include "gw_malloc.h"
+#include "gw_state.h"
 #include "gw_mem.h"
 #include "gw_pack.h"
 #include "odroid_system.h"
@@ -26,7 +27,10 @@ static SDL_Surface *s_screen;
 static SDL_PixelFormat s_fmt16;
 static SDL_PixelFormat s_fmt8;
 static SDL_VideoInfo s_vinfo;
-static Uint32 s_start_ms;
+/* Clock values are this session's: kept out of the save states (see cavestory.ld), or a
+ * state from another session would make the game wait for a time long gone or to come. */
+#define GW_NOSAVE __attribute__((section(".bss.nx_nosave")))
+static Uint32 s_start_ms GW_NOSAVE;
 
 static SDL_AudioSpec s_audio;
 static int s_audio_paused = 1;
@@ -231,9 +235,9 @@ static void poll_pad_to_keys_from(const odroid_gamepad_state_t *j)
     const int btn_y = j->values[ODROID_INPUT_Y];
     const uint32_t now = HAL_GetTick();
 
-    static int game_was_down;
-    static int game_used_as_mod;
-    static uint32_t inv_until; /* sticky inventory KEYDOWN until this tick */
+    static int game_was_down GW_NOSAVE;
+    static int game_used_as_mod GW_NOSAVE;
+    static uint32_t inv_until GW_NOSAVE; /* sticky inventory KEYDOWN until this tick */
 
     int move_left = left;
     int move_right = right;
@@ -300,8 +304,25 @@ static void gw_sdl_input_service(void)
     wdog_refresh();
     odroid_gamepad_state_t j;
     odroid_input_read_gamepad(&j);
-    if (!lcd_is_swap_pending())
+    if (!lcd_is_swap_pending()) {
+        /* "Resume" from the launcher: the state goes in here, once the game loop is up,
+         * the same place the menu loads one from. */
+        int slot = gw_state_take_boot_slot();
+        if (slot >= 0)
+            odroid_system_emu_load_state(slot);
         common_emu_input_loop(&j, s_pause_options, &gw_menu_repaint);
+    }
+    {
+        /* A state went in (gw_state.c): what belongs to this session and not to the state.
+         * Done here, after the firmware's menu has closed and put back the colours it had. */
+        uint32_t ticks;
+        if (gw_state_take_loaded(&ticks)) {
+            (void)ticks;
+            if (s_clut_ready && s_clut_count > 0)
+                lcd_set_clut(s_clut, s_clut_count);
+            common_emu_frame_loop_reset();
+        }
+    }
     poll_pad_to_keys_from(&j);
 }
 
@@ -347,6 +368,7 @@ static int gw_surface_make_writable(SDL_Surface *s)
                s->w, s->h, (unsigned)s->pitch, (unsigned)nbytes);
         return -1;
     }
+    gw_state_raw(ram, nbytes);
 
     if (s->flags & SDL_GW_BOTTOMUP) {
         int row = s->pitch;
@@ -369,8 +391,7 @@ static int gw_surface_make_writable(SDL_Surface *s)
 
 static int gw_is_ahb_ptr(const void *p)
 {
-    uintptr_t a = (uintptr_t)p;
-    return (a >= 0x30000000u && a < 0x30020000u);
+    return gw_is_ahb(p);             /* (AHB, or the core heap: both freeable) */
 }
 
 static void gw_free_ahb_only(void *p)
@@ -470,6 +491,7 @@ SDL_Surface *SDL_SetVideoMode(int w, int h, int bpp, Uint32 flags)
     {
         size_t nbytes = lut8 ? (size_t)w * (size_t)h : (size_t)w * (size_t)h * 2;
         s_screen->pixels = gw_alloc(nbytes);
+        gw_state_raw(s_screen->pixels, nbytes);
         if (!s_screen->pixels) {
             printf("SDL_SetVideoMode: OOM backbuffer %u B\n", (unsigned)nbytes);
             if (s_screen->format->palette) {
@@ -526,6 +548,7 @@ SDL_Surface *SDL_CreateRGBSurface(Uint32 flags, int width, int height, int depth
         s->pitch = (Uint16)((width + 3) & ~3);
     size_t nbytes = (size_t)s->pitch * (size_t)height;
     s->pixels = gw_alloc(nbytes ? nbytes : 1);
+    gw_state_raw(s->pixels, nbytes);
     if (!s->pixels) {
         gw_free_ahb(s->format);
         gw_free_ahb(s);
@@ -1454,6 +1477,7 @@ void gw_sdl_audio_pump(void)
     int stereo_samples = s_audio.samples;
     int bytes = stereo_samples * s_audio.channels * 2;
     static uint8_t mixbuf[4096];
+    gw_state_raw(mixbuf, sizeof(mixbuf));
     if (bytes > (int)sizeof(mixbuf))
         bytes = (int)sizeof(mixbuf);
     memset(mixbuf, 0, (size_t)bytes);
@@ -1676,6 +1700,7 @@ SDL_Surface *SDL_LoadBMP(const char *file)
 
         uint32_t need = (uint32_t)width * (uint32_t)height;
         uint8_t *ram = (uint8_t *)gw_alloc(need);
+        gw_state_raw(ram, need);
         if (!ram) {
             set_err("LoadBMP unpack4 OOM");
             return NULL;

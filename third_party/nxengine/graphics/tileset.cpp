@@ -1,5 +1,8 @@
 
 // manages the tileset
+#ifdef NXENGINE_GW
+#include "platform/gw_state.h"
+#endif
 #include "graphics.h"
 #include "tileset.h"
 #include "tileset.fdh"
@@ -43,6 +46,7 @@ void Tileset::PatchFromSheet(int tileno, NXSurface *sheet, int srcx, int srcy)
 		p = (uint8_t *)gw_alloc_ahb((size_t)TILE_W * (size_t)TILE_H);
 		if (!p)
 			return;
+		gw_state_raw(p, (size_t)TILE_W * (size_t)TILE_H);
 		tile_patch[tileno] = p;
 	}
 

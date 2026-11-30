@@ -2,6 +2,9 @@
 // PXT sound file player
 // see bottom of file for info on how to use this module
 
+#ifdef NXENGINE_GW
+#include "platform/gw_state.h"
+#endif
 #ifdef _SDL_MIXER
 #include <SDL/SDL_mixer.h>
 
@@ -1124,6 +1127,7 @@ stPXSound snd;
 	for (int i = 0; i < GW_SFX_SCRATCH_COUNT; i++)
 	{
 		gw_sfx_scratch[i] = (signed char *)gw_alloc(GW_SFX_SCRATCH_BYTES);
+		gw_state_raw(gw_sfx_scratch[i], GW_SFX_SCRATCH_BYTES);
 		if (!gw_sfx_scratch[i])
 		{
 			staterr("LoadFXCache: scratch OOM at %d", i);
@@ -1174,6 +1178,9 @@ stPXSound snd;
 			
 			if (snd.final_buffer) free(snd.final_buffer);
 			snd.final_buffer = (signed char *)malloc(allocd_size);
+#ifdef NXENGINE_GW
+			gw_state_raw(snd.final_buffer, allocd_size);
+#endif
 			if (!snd.final_buffer)
 			{
 				staterr("LoadFXCache: out of memory!");
